@@ -711,82 +711,120 @@
   new MutationObserver(dropDefault).observe(head, { childList: true });
 })();
 
-/* Phone required (Dec 3): nobody joins without a phone number.
-   Paid: the card form is locked under a note until a valid phone number is in the Phone box.
-   Scholarship: the application won't send without one.
-   After payment: the invite only goes out on its own when there's a phone number; otherwise the
-   short form shows and asks for it. A number counts once the page's own country picker accepts it
-   (it fills the hidden #phone field only for a valid number). */
+/* Phone required (Dec 3, revised): the card form stays open so people can pay right away.
+   The Phone box is marked required. If someone starts on the card form with no phone, a note under the
+   Phone box asks for it. If they finish paying with no phone, a box asks for their number before they
+   move on to the welcome page, and it's saved with their details like any number typed on the page.
+   Scholarship applications won't send without a phone number. A number counts once the page's own
+   country picker accepts it (it fills the hidden #phone field only for a valid number). */
 (function () {
   if (window.__wopPhoneReq) return; window.__wopPhoneReq = true;
   var st = document.createElement('style');
   st.textContent =
-    '.alignment-page #secureBox{position:relative}' +
-    '.wop-phlock{position:absolute;left:0;right:0;bottom:0;top:44px;z-index:5;display:flex;align-items:flex-start;justify-content:center;padding:36px 18px 18px;border-radius:0 0 14px 14px;background:rgba(21,32,25,.9);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);cursor:pointer;text-align:center}' +
-    '.wop-phlock[hidden]{display:none}' +
-    '.wop-phlock p{margin:0;max-width:280px;font-family:var(--ui,"DM Sans",system-ui,sans-serif);font-size:15px;line-height:1.45;color:#F7F5F1}' +
-    '.wop-phlock b{display:block;font-size:16px;margin-bottom:4px}' +
     '.wop-phreq{color:#E8846B;font-weight:600}' +
-    '.wop-phmsg{margin:6px 0 0;font-family:var(--ui,"DM Sans",system-ui,sans-serif);font-size:13px;color:#E8846B}';
+    '.wop-phmsg{margin:6px 0 0;font-family:var(--ui,"DM Sans",system-ui,sans-serif);font-size:13px;color:#E8846B}' +
+    '.wop-phmodal{position:fixed;inset:0;z-index:2147483001;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(17,25,19,.66);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}' +
+    '.wop-phmodal-card{width:100%;max-width:420px;background:#1F2B22;color:#F7F5F1;border-radius:22px;padding:26px 22px 22px;text-align:center;box-shadow:0 40px 80px -30px rgba(0,0,0,.7)}' +
+    '.wop-phmodal-card .k{margin:0 0 8px;font-family:var(--ui,"DM Sans",system-ui,sans-serif);font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#9DB39C}' +
+    '.wop-phmodal-card h3{margin:0 0 8px;font-family:var(--display,"Alfa Slab One",Georgia,serif);font-weight:400;font-size:22px;line-height:1.25}' +
+    '.wop-phmodal-card p.b{margin:0 0 16px;font-family:var(--body,"Source Serif 4",Georgia,serif);font-size:16px;line-height:1.5;color:#D9E2D8}' +
+    '.wop-phmodal-card .iti{width:100%;display:block;text-align:left}' +
+    '.wop-phmodal-card input{width:100%;box-sizing:border-box;padding:13px 14px;border-radius:12px;border:1px solid rgba(157,179,156,.35);background:#152019;color:#F7F5F1;font-size:16px;font-family:var(--ui,"DM Sans",system-ui,sans-serif)}' +
+    '.wop-phmodal-card button.go{margin-top:12px;width:100%;padding:14px 18px;border:0;border-radius:999px;background:#F7F5F1;color:#1C2A20;font-family:var(--ui,"DM Sans",system-ui,sans-serif);font-size:16px;font-weight:600;cursor:pointer}' +
+    '.wop-phmodal-card .err{min-height:18px;margin:8px 0 0;font-family:var(--ui,"DM Sans",system-ui,sans-serif);font-size:13px;color:#E8846B}';
   (document.head || document.documentElement).appendChild(st);
   function $(id) { return document.getElementById(id); }
   function has() { var p = $('phone'); return !!(p && p.value && p.value.replace(/\D/g, '').length >= 7); }
   function isFree() { var f = $('payForm'); return !!(f && f.classList.contains('is-free')); }
   function vis() { return $('phoneVisible') || $('phone'); }
-  function nudge(msg) {
+  function note(msg, jump) {
     var v = vis(); if (!v) return;
     var field = v.closest('.field');
     var m = field && field.querySelector('.wop-phmsg');
     if (field && !m) { m = document.createElement('p'); m.className = 'wop-phmsg'; field.appendChild(m); }
     if (m) m.textContent = msg;
     v.classList.add('al-phone-bad');
-    v.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    setTimeout(function () { try { v.focus({ preventScroll: true }); } catch (e) { v.focus(); } }, 350);
+    if (jump) {
+      v.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      setTimeout(function () { try { v.focus({ preventScroll: true }); } catch (e) { v.focus(); } }, 350);
+    }
   }
   function update() {
     var lab = document.querySelector('#payForm label[for="phoneVisible"], #payForm label[for="phone"]');
     if (lab && !lab.querySelector('.wop-phreq')) lab.insertAdjacentHTML('beforeend', ' <span class="wop-phreq">*</span>');
-    var box = $('secureBox'), wc = $('whopCheckout');
-    if (box) {
-      var lock = box.querySelector('.wop-phlock');
-      if (!lock) {
-        lock = document.createElement('div'); lock.className = 'wop-phlock';
-        lock.innerHTML = '<p><b>Add your phone number above</b>Then your card form unlocks. We text you reminders before every live session.</p>';
-        lock.addEventListener('click', function () { nudge('Add your phone number to continue.'); });
-        box.appendChild(lock);
-      }
-      var locked = !has() && !isFree();
-      lock.hidden = !locked;
-      if (wc) { if (locked) wc.setAttribute('inert', ''); else wc.removeAttribute('inert'); }
-    }
     if (has()) { var m = document.querySelector('#payForm .wop-phmsg'); if (m) m.textContent = ''; }
-    var ap = $('alPhone');
-    if (ap && ap.placeholder !== 'Required, for call reminders') ap.placeholder = 'Required, for call reminders';
   }
-  // Scholarship applications need a phone number too
+  // Starting on the card form with no phone: a gentle note, no jumping around
+  window.addEventListener('blur', function () {
+    setTimeout(function () {
+      var a = document.activeElement, wc = $('whopCheckout');
+      if (a && a.tagName === 'IFRAME' && wc && wc.contains(a) && !has() && !isFree()) note('Add your phone number. We text you before every live session.', false);
+    }, 0);
+  });
+  // Scholarship applications need a phone number
   window.addEventListener('submit', function (e) {
     var f = e.target;
     if (f && f.id === 'payForm' && isFree() && !has()) {
       e.preventDefault(); e.stopImmediatePropagation();
-      nudge('Add your phone number to send your application.');
-    }
-    if (f && f.id === 'alConfirmForm') {
-      var ap = $('alPhone'), d = ap ? ap.value.replace(/\D/g, '') : '';
-      if (d.length < 7) {
-        e.preventDefault(); e.stopImmediatePropagation();
-        var note = $('alNote'); if (note) note.textContent = 'Please add your phone number. We text you reminders before every live session.';
-        var box = $('alConfirm'); if (box) box.classList.remove('al-auto');
-        if (ap) ap.focus();
-      }
+      note('Add your phone number to send your application.', true);
     }
   }, true);
-  // Fill the after payment phone box from the page's phone field when it's empty
-  function fillConfirm() {
-    var ap = $('alPhone'), p = $('phone');
-    if (ap && !ap.value && p && p.value) ap.value = p.value;
+
+  // Paid with no phone: ask for it before moving on to the welcome page
+  function askPhone(done) {
+    var wrap = document.createElement('div');
+    wrap.className = 'wop-phmodal';
+    wrap.innerHTML = '<div class="wop-phmodal-card" role="dialog" aria-modal="true" aria-labelledby="wopPhH">' +
+      '<p class="k">Payment received</p>' +
+      '<h3 id="wopPhH">One last thing. What\'s your phone number?</h3>' +
+      '<p class="b">We text you before every live session so you never miss one.</p>' +
+      '<input type="tel" id="wopPhIn" autocomplete="tel" placeholder="Your phone number">' +
+      '<p class="err" aria-live="polite"></p>' +
+      '<button type="button" class="go">Continue</button></div>';
+    document.body.appendChild(wrap);
+    document.documentElement.style.overflow = 'hidden';
+    var inp = wrap.querySelector('#wopPhIn'), err = wrap.querySelector('.err'), iti = null;
+    try {
+      if (window.intlTelInput) {
+        var c = (window.__alIti && window.__alIti.getSelectedCountryData && window.__alIti.getSelectedCountryData().iso2) || 'us';
+        iti = window.intlTelInput(inp, { initialCountry: c, separateDialCode: true, autoPlaceholder: 'off', countryOrder: ['us', 'ng', 'gb', 'ca', 'ke', 'gh', 'za', 'au'] });
+      }
+    } catch (e) { iti = null; }
+    setTimeout(function () { inp.focus(); }, 60);
+    function number() {
+      if (iti) { try { return iti.isValidNumber() ? iti.getNumber() : ''; } catch (e) { return ''; } }
+      var d = inp.value.replace(/\D/g, '');
+      if (d.length === 10) return '+1' + d;
+      return d.length >= 8 ? '+' + d : '';
+    }
+    function go() {
+      var n = number();
+      if (!n) { err.textContent = 'Please enter a valid phone number.'; inp.focus(); return; }
+      try { if (window.__alIti) window.__alIti.setNumber(n); } catch (e) {}
+      var pv = $('phoneVisible'); if (pv) pv.dispatchEvent(new Event('input', { bubbles: true }));
+      var p = $('phone');
+      if (p && p.value !== n) { p.value = n; p.dispatchEvent(new Event('input', { bubbles: true })); }
+      wrap.remove(); document.documentElement.style.overflow = '';
+      done();
+    }
+    wrap.querySelector('.go').addEventListener('click', go);
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go(); } });
   }
-  window.addEventListener('input', function () { setTimeout(update, 0); }, true);
-  window.addEventListener('change', function () { setTimeout(update, 0); }, true);
-  setInterval(function () { update(); fillConfirm(); }, 700);
+  // Sit in front of the page's own "payment finished" step
+  function wrapComplete() {
+    var f = window.__alignOnComplete;
+    if (typeof f !== 'function' || f.__wopPh) return;
+    // the page's details script wraps this too; wait for it so this one stays in front
+    if (!f.__alWrapped && window.__alignDetails) return;
+    var w = function () {
+      var self = this, args = arguments;
+      if (has()) return f.apply(self, args);
+      askPhone(function () { f.apply(self, args); });
+    };
+    w.__wopPh = true; w.__alWrapped = true;
+    window.__alignOnComplete = w;
+  }
+  wrapComplete();
+  setInterval(function () { update(); wrapComplete(); }, 700);
   update();
 })();
